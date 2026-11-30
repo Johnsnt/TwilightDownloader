@@ -110,7 +110,7 @@ if "%UPDR%"=="1" call :atualizar
 
 :inicio
 cls
-for %%v in (URL T C F S PL WT CK DET LS SL SK SN MEMB TIPO FMT CAPA AF AK AFN P TW PRIV) do set "%%v="
+for %%v in (URL T C F S PL WT CK DET LS SL SK SN MEMB TIPO FMT CAPA AF AK AFN P TW TWF PRIV) do set "%%v="
 set /p "URL=Cole o link da mídia (YouTube, YouTube Music ou x.com): "
 if not defined URL goto inicio
 
@@ -178,10 +178,10 @@ if "%SK%"=="5" set "SN=Todas (nativas; sem nativas, automatica original)"
 if not "%SK%"=="1" set "S=s"
 :semsubs
 
-REM ---------- Twitter / X: sem perguntas extras ----------
+REM ---------- Twitter / X: pergunta apenas video ou GIF ----------
 goto membros
 :twitterinfo
-echo Twitter/X detectado: video mp4 na melhor qualidade, sem perguntas extras.
+echo Twitter/X detectado.
 set "T=1"
 set "F=1"
 set "PL="
@@ -190,6 +190,10 @@ set "SK=1"
 set "SN=Nao"
 set "MEMB=0"
 set "CK="
+echo.
+echo Baixar:  [1] Video mp4  [2] GIF
+choice /c 12 /n /m "Escolha: "
+set "TWF=%errorlevel%"
 echo.
 choice /c SN /n /m "Usar cookies do navegador? Necessario para acessar conteúdo sensível [S/N] "
 if errorlevel 2 goto semck
@@ -310,7 +314,8 @@ goto resumoescolha
 echo ==================== RESUMO ====================
 call :linha "Link" "%URL%"
 echo Origem ....: Twitter / X
-echo Formato ...: Video mp4 - melhor qualidade disponivel (bruto, sem recodificar)
+if "%TWF%"=="2" echo Formato ...: GIF - baixa o mp4 e converte com ffmpeg, 15 fps, ate 480 px de largura
+if not "%TWF%"=="2" echo Formato ...: Video mp4 - melhor qualidade disponivel (bruto, sem recodificar)
 echo Extras ....: sem legendas, sem capa, sem metadados
 if defined CK echo Cookies ...: %CK%
 if not defined CK echo Cookies ...: nao usar
@@ -328,19 +333,22 @@ if not "%F%"=="1" goto audio
 goto video
 
 REM ============================================================
-REM  TWITTER / X (video bruto em mp4, melhor qualidade)
+REM  TWITTER / X (video bruto em mp4, melhor qualidade; ou GIF)
 REM  - -f "bv*+ba/b": melhor video + melhor audio (ou o melhor arquivo unico)
 REM  - --merge-output-format mp4 / --remux-video mp4: garante mp4 sem recodificar
 REM  - sem legendas, sem capa, sem metadados embutidos
-REM  - nome: usuario - id_do_tweet.mp4
+REM  - nome: usuario - id_do_tweet.mp4 (ou .gif)
+REM  - se TWF=2 (GIF), converte o mp4 baixado com ffmpeg e apaga o mp4
 REM  - se falhar (ex.: conteudo sensivel/+18 exige login no X), oferece
 REM    tentar de novo com os cookies do navegador
 REM ============================================================
 :twitter
 set "O=%%(uploader_id,uploader|twitter)s - %%(id)s.%%(ext)s"
+set "TWTMP=%TEMP%\baixador_tw.txt"
 :twitterrun
-yt-dlp %JS% %CK% %PL% -f "bv*+ba/b" --merge-output-format mp4 --remux-video mp4 --windows-filenames -N %THREADS% -P "%P%" -o "%O%" "%URL%"
-if not errorlevel 1 goto fim
+if exist "%TWTMP%" del "%TWTMP%" >nul 2>&1
+yt-dlp %JS% %CK% %PL% -f "bv*+ba/b" --merge-output-format mp4 --remux-video mp4 --print-to-file "after_move:%%(filepath)s" "%TWTMP%" --windows-filenames -N %THREADS% -P "%P%" -o "%O%" "%URL%"
+if not errorlevel 1 goto twposdl
 if defined CK call :erro & goto fim
 echo.
 echo [AVISO] Falhou sem login. Videos de conteudo sensivel/+18 so aparecem para
@@ -350,6 +358,11 @@ if errorlevel 2 call :erro & goto fim
 call :twitterck
 if not defined CK goto fim
 goto twitterrun
+
+:twposdl
+if not "%TWF%"=="2" goto fim
+call :twgif
+goto fim
 
 REM ============================================================
 REM  VIDEO
@@ -480,6 +493,19 @@ echo Navegadores identificados:%LS%
 set /p "C=Usar cookies do navegador %DET%? (S/N ou digite outro navegador - Firefox | Chrome | Edge | Brave | Opera | Vivaldi): "
 if /i "%C%"=="s" set "CK=--cookies-from-browser %DET%"
 if /i not "%C%"=="s" if /i not "%C%"=="n" if defined C set "CK=--cookies-from-browser %C%"
+exit /b
+
+:twgif
+set "TWMP4="
+if exist "%TWTMP%" for /f "usebackq delims=" %%f in ("%TWTMP%") do set "TWMP4=%%f"
+if not defined TWMP4 echo [ERRO] Nao consegui localizar o mp4 baixado. & exit /b
+echo.
+echo Convertendo para GIF...
+ffmpeg -y -loglevel error -i "%TWMP4%" -vf "fps=15,scale=min(480\,iw):-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse" "%TWMP4:~0,-4%.gif"
+if errorlevel 1 echo [ERRO] Falha ao converter para GIF. & exit /b
+del "%TWMP4%" >nul 2>&1
+del "%TWTMP%" >nul 2>&1
+echo GIF salvo em: %TWMP4:~0,-4%.gif
 exit /b
 
 :erro
